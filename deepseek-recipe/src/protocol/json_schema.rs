@@ -28,7 +28,7 @@ pub(crate) enum JsonSchema {
     #[serde(rename_all = "camelCase")]
     #[untagged_deserialize(field = "anyOf")]
     AnyOf {
-        any_of: Vec<JsonSchemaType>,
+        any_of: Vec<JsonSchema>,
         #[serde(skip_serializing_if = "Option::is_none")]
         description: Option<String>,
     },
@@ -361,6 +361,55 @@ mod tests {
             normalize(json!({"description": "no type"}))
                 .expect_err("the schema is rejected")
                 .contains("one of `type`, `anyOf`, `$ref` field is required")
+        );
+    }
+
+    #[test]
+    fn normalize_allows_any_of_with_ref_and_nested_schemas() {
+        let normalized = normalize(json!({
+            "type": "object",
+            "$def": {
+                "Sub": {
+                    "type": "object",
+                    "properties": {"a": {"type": "string"}},
+                },
+            },
+            "properties": {
+                "value": {
+                    "anyOf": [
+                        {"$ref": "#/$def/Sub"},
+                        {"type": "null"},
+                        {
+                            "anyOf": [
+                                {"type": ["string", "integer"]},
+                                {"type": "object", "properties": {"k": {"type": "string"}}},
+                            ],
+                        },
+                    ],
+                },
+            },
+        }))
+        .expect("anyOf with $ref and nested schemas normalizes");
+        assert_eq!(normalized["$def"]["Sub"]["required"], json!(["a"]));
+        assert_eq!(
+            normalized["$def"]["Sub"]["additionalProperties"],
+            json!(false)
+        );
+        assert_eq!(
+            normalized["properties"]["value"]["anyOf"][0],
+            json!({"$ref": "#/$def/Sub"})
+        );
+        assert_eq!(
+            normalized["properties"]["value"]["anyOf"][1],
+            json!({"type": "null"})
+        );
+        assert_eq!(
+            normalized["properties"]["value"]["anyOf"][2]["anyOf"][1]["additionalProperties"],
+            json!(false)
+        );
+        assert_eq!(
+            normalized["properties"]["value"]["anyOf"][2]["anyOf"][1]["required"],
+            json!(["k"])
         );
     }
 }
